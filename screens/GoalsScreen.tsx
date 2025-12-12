@@ -247,7 +247,7 @@ export default function GoalsScreen({ navigation }: any) {
           
           <TouchableOpacity 
             style={styles.secondaryButton}
-            onPress={() => navigation.navigate('Statistics')}
+            onPress={() => navigation.navigate('StatisticsTab')}
           >
             <Text style={styles.secondaryButtonText}>Zobrazit podrobné statistiky</Text>
           </TouchableOpacity>

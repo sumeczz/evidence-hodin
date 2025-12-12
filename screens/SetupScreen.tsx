@@ -14,7 +14,7 @@ export default function SetupScreen({ navigation }: any) {
 
   const handleContinue = () => {
     // Uložíme nastavení (prozatím jen přejdeme dál)
-    navigation.navigate('Dashboard');
+    navigation.navigate('MainApp');
   };
 
   return (

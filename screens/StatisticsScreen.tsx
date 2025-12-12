@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,41 +6,235 @@ import {
   TouchableOpacity,
   SafeAreaView,
   ScrollView,
+  Alert,
+  RefreshControl,
 } from 'react-native';
+import { useAppContext } from '../context/AppContext';
+import { useShifts } from '../hooks/useShifts';
+import {
+  getShiftsForMonth,
+  getShiftsForWeek,
+  calculateStatistics,
+  calculateMonthStats,
+  CZ_DAYS,
+  CZ_MONTHS,
+} from '../utils/calculations';
+import dayjs from 'dayjs';
+import 'dayjs/locale/cs';
+
+dayjs.locale('cs');
 
 export default function StatisticsScreen({ navigation }: any) {
+  const { state } = useAppContext();
+  const { reloadShifts } = useShifts();
   const [timeRange, setTimeRange] = useState<'week' | 'month' | 'year'>('month');
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Statistiky
-  const stats = {
-    totalHours: 92,
-    averageHourlyRate: 200,
-    weeklyHours: 36,
-    weeklyEarnings: 7200,
-    monthlyEarnings: 18450,
-    averageDaily: 1200,
-    busiestDay: 'Středa',
-    averageShiftLength: '8h 15min',
-    highestDailyEarnings: '2 400 Kč',
+  // Handler pro pull-to-refresh
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (reloadShifts) {
+        await reloadShifts();
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+      console.error('❌ Chyba při refreshu:', error);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
-  // Data pro sloupcový graf
-  const barChartData = [4000, 2000, 3000, 4500];
+  // Výpočet dat pro zvolenou dobu
+  const filteredShifts = useMemo(() => {
+    const now = dayjs();
 
-  // Týdenní data pro kalendářní přehled
-  const weekDays = [
-    { day: 'Po', hours: 8, earnings: 1600 },
-    { day: 'Út', hours: 8, earnings: 1600 },
-    { day: 'St', hours: 9, earnings: 1800 },
-    { day: 'Čt', hours: 8, earnings: 1600 },
-    { day: 'Pá', hours: 7, earnings: 1400 },
-    { day: 'So', hours: 0, earnings: 0 },
-    { day: 'Ne', hours: 0, earnings: 0 },
-  ];
+    if (timeRange === 'month') {
+      return getShiftsForMonth(state.shifts, now.year(), now.month());
+    } else if (timeRange === 'week') {
+      const weekStart = now.startOf('week').format('YYYY-MM-DD');
+      return getShiftsForWeek(state.shifts, weekStart);
+    } else if (timeRange === 'year') {
+      return state.shifts.filter(shift => dayjs(shift.date).year() === now.year());
+    }
+    return [];
+  }, [state.shifts, timeRange]);
+
+  // Výpočet statistik
+  const stats = useMemo(() => {
+    const calculated = calculateStatistics(filteredShifts);
+    const monthCalculated = calculateMonthStats(filteredShifts);
+
+    // Průměrná délka směny
+    const averageShiftHours =
+      filteredShifts.length > 0
+        ? (calculated.totalHours / filteredShifts.length).toFixed(2)
+        : 0;
+    const shiftMinutes = Math.round((parseFloat(averageShiftHours as string) % 1) * 60);
+    const shiftHours = Math.floor(parseFloat(averageShiftHours as string));
+    const averageShiftLength = `${shiftHours}h ${shiftMinutes}min`;
+
+    // Nejvytíženější den
+    const shiftsPerDay = filteredShifts.reduce(
+      (acc: Record<string, number>, shift) => {
+        const dayOfWeek = dayjs(shift.date).format('dddd');
+        acc[dayOfWeek] = (acc[dayOfWeek] || 0) + shift.hours;
+        return acc;
+      },
+      {}
+    );
+    const busiestDay = Object.entries(shiftsPerDay).length > 0
+      ? Object.entries(shiftsPerDay).sort((a, b) => b[1] - a[1])[0][0]
+      : 'N/A';
+
+    // Nejvyšší výdělek za den
+    const dailyEarnings = filteredShifts.reduce(
+      (acc: Record<string, number>, shift) => {
+        acc[shift.date] = (acc[shift.date] || 0) + shift.earnings;
+        return acc;
+      },
+      {}
+    );
+    const highestDailyEarnings =
+      Object.values(dailyEarnings).length > 0
+        ? Math.max(...Object.values(dailyEarnings))
+        : 0;
+
+    return {
+      totalHours: calculated.totalHours.toFixed(1),
+      averageHourlyRate: calculated.averageHourlyRate.toFixed(0),
+      weeklyHours: calculated.totalHours.toFixed(1),
+      weeklyEarnings: calculated.totalEarnings,
+      monthlyEarnings: calculated.totalEarnings,
+      averageDaily: monthCalculated.averageDaily,
+      busiestDay,
+      averageShiftLength,
+      highestDailyEarnings: `${highestDailyEarnings} Kč`,
+      shiftCount: calculated.shiftCount,
+    };
+  }, [filteredShifts]);
+
+  // Data pro týdenní přehled (aktuální týden)
+  const weekDays = useMemo(() => {
+    const now = dayjs();
+    const weekStart = now.startOf('week');
+
+    return CZ_DAYS.map((dayName, index) => {
+      const dateStr = weekStart.add(index, 'day').format('YYYY-MM-DD');
+      const dayShifts = filteredShifts.filter(shift => shift.date === dateStr);
+
+      const hours = dayShifts.reduce((sum, shift) => sum + shift.hours, 0);
+      const earnings = dayShifts.reduce((sum, shift) => sum + shift.earnings, 0);
+
+      return {
+        day: dayName,
+        hours: parseFloat(hours.toFixed(1)),
+        earnings,
+      };
+    });
+  }, [filteredShifts]);
+
+  // Data pro sloupcový graf (poslední 4 týdny)
+  const barChartData = useMemo(() => {
+    const now = dayjs();
+    const weeks = [];
+
+    for (let i = 3; i >= 0; i--) {
+      const weekStart = now.subtract(i, 'week').startOf('week');
+      const weekShifts = getShiftsForWeek(state.shifts, weekStart.format('YYYY-MM-DD'));
+      const earnings = weekShifts.reduce((sum, shift) => sum + shift.earnings, 0);
+      weeks.push(earnings);
+    }
+
+    return weeks;
+  }, [state.shifts]);
+
+  // Funkce pro export dat
+  const handleExport = (format: 'csv' | 'json') => {
+    try {
+      let content = '';
+
+      if (format === 'csv') {
+        // CSV formát s českými hlavičkami
+        content = 'Datum;Začátek;Konec;Hodiny;Výdělek;Typ\n';
+        filteredShifts.forEach(shift => {
+          const type = shift.shiftType || 'Běžná';
+          content += `${shift.date};${shift.startTime};${shift.endTime};${shift.hours};${shift.earnings};${type}\n`;
+        });
+      } else if (format === 'json') {
+        // JSON formát
+        content = JSON.stringify(
+          {
+            exportDate: new Date().toISOString(),
+            period: timeRange,
+            statistics: stats,
+            shifts: filteredShifts,
+          },
+          null,
+          2
+        );
+      }
+
+      // Uložení do clipboard (v reálné aplikaci by se stahoval soubor)
+      Alert.alert(
+        'Export',
+        format === 'csv' ? 'CSV data jsou připravena' : 'JSON data jsou připravena',
+        [{ text: 'OK' }]
+      );
+      console.log('📊 Export dat (' + format + '):\n', content);
+    } catch (error) {
+      Alert.alert('Chyba', 'Nepodařilo se exportovat data');
+      console.error('❌ Chyba při exportu:', error);
+    }
+  };
+
+  // Při prázdných datech
+  if (filteredShifts.length === 0) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView 
+          style={styles.container}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#4A90E2"
+              colors={['#4A90E2', '#2E7D32', '#F57C00']}
+            />
+          }
+        >
+          <Text style={styles.header}>Statistiky</Text>
+
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Žádná data</Text>
+            <Text style={styles.emptyText}>
+              Zatím nemáš žádné zaznamenané směny pro vybraný časový rozsah.
+            </Text>
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={() => navigation.navigate('AddShift')}
+            >
+              <Text style={styles.addButtonText}>+ Přidat směnu</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container}>
+      <ScrollView 
+        style={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#4A90E2"
+            colors={['#4A90E2', '#2E7D32', '#F57C00']}
+          />
+        }
+      >
         {/* HLAVIČKA */}
         <Text style={styles.header}>Statistiky</Text>
 
@@ -60,7 +254,7 @@ export default function StatisticsScreen({ navigation }: any) {
               Týden
             </Text>
           </TouchableOpacity>
-          
+
           <TouchableOpacity
             style={[
               styles.filterButton,
@@ -75,14 +269,14 @@ export default function StatisticsScreen({ navigation }: any) {
               Měsíc
             </Text>
           </TouchableOpacity>
-          
+
           <TouchableOpacity
             style={[
               styles.filterButton,
               timeRange === 'year' && styles.filterButtonActive
             ]}
             onPress={() => setTimeRange('year')}
-            >
+          >
             <Text style={[
               styles.filterButtonText,
               timeRange === 'year' && styles.filterButtonTextActive
@@ -90,6 +284,13 @@ export default function StatisticsScreen({ navigation }: any) {
               Rok
             </Text>
           </TouchableOpacity>
+        </View>
+
+        {/* POČET SMĚN */}
+        <View style={styles.shiftsInfo}>
+          <Text style={styles.shiftsInfoText}>
+            {stats.shiftCount} {stats.shiftCount === 1 ? 'směna' : 'směn'}
+          </Text>
         </View>
 
         {/* KALENDÁŘNÍ PŘEHLED TÝDNE */}
@@ -228,7 +429,7 @@ export default function StatisticsScreen({ navigation }: any) {
           </Text>
 <TouchableOpacity 
   style={styles.goalsButton}
-  onPress={() => navigation.navigate('Goals')}  // ← ZMĚNA ZDE
+  onPress={() => navigation.navigate('SettingsTab')}  // ← ZMĚNA ZDE
 >
   <Text style={styles.goalsButtonText}>Nastavit cíle</Text>
 </TouchableOpacity>
@@ -240,18 +441,20 @@ export default function StatisticsScreen({ navigation }: any) {
           <Text style={styles.exportText}>
             Uložte si statistiky pro účetní nebo personalistu
           </Text>
-          
+
           <View style={styles.exportButtons}>
-            <TouchableOpacity style={styles.exportButton}>
-              <Text style={styles.exportButtonText}>PDF</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity style={styles.exportButton}>
+            <TouchableOpacity
+              style={styles.exportButton}
+              onPress={() => handleExport('csv')}
+            >
               <Text style={styles.exportButtonText}>CSV</Text>
             </TouchableOpacity>
-            
-            <TouchableOpacity style={styles.exportButton}>
-              <Text style={styles.exportButtonText}>Excel</Text>
+
+            <TouchableOpacity
+              style={styles.exportButton}
+              onPress={() => handleExport('json')}
+            >
+              <Text style={styles.exportButtonText}>JSON</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -311,6 +514,48 @@ const styles = StyleSheet.create({
   },
   filterButtonTextActive: {
     color: 'white',
+  },
+  shiftsInfo: {
+    backgroundColor: '#E8F5E9',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  shiftsInfoText: {
+    fontSize: 14,
+    color: '#2E7D32',
+    fontWeight: '500',
+  },
+  emptyState: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 80,
+  },
+  emptyTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 12,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 30,
+    marginHorizontal: 20,
+    lineHeight: 20,
+  },
+  addButton: {
+    backgroundColor: '#4A90E2',
+    paddingHorizontal: 30,
+    paddingVertical: 12,
+    borderRadius: 25,
+  },
+  addButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '500',
   },
   weekOverview: {
     backgroundColor: '#F8F9FA',

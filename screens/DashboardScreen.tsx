@@ -16,7 +16,7 @@ import { useAppContext } from '../context/AppContext';
 
 export default function DashboardScreen({ navigation }: any) {
   // Použijeme hook pro získání reálných dat
-  const { getMonthlyStats, getLastShifts, shifts, isLoading } = useShifts();
+  const { getMonthlyStats, getLastShifts, shifts, isLoading, reloadShifts } = useShifts();
   const { state } = useAppContext();
   
   // Lokální stav
@@ -32,6 +32,7 @@ export default function DashboardScreen({ navigation }: any) {
     hours: 0,
     earnings: 0,
   });
+  const [refreshing, setRefreshing] = useState(false);
 
   // Načtení dat při změně směn
   useEffect(() => {
@@ -67,6 +68,23 @@ export default function DashboardScreen({ navigation }: any) {
     });
   };
 
+  // Handler pro pull-to-refresh
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      // Reload dat ze storage
+      if (reloadShifts) {
+        await reloadShifts();
+      }
+      // Dát chvíli na vizuální efekt
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+      console.error('❌ Chyba při refreshu:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   // Formátování času pro zobrazení
   const formatShiftTime = (shift: any) => {
     return `${shift.startTime} - ${shift.endTime}`;
@@ -86,7 +104,17 @@ export default function DashboardScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container}>
+      <ScrollView 
+        style={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#4A90E2"
+            colors={['#4A90E2', '#2E7D32', '#F57C00']}
+          />
+        }
+      >
         {/* HLAVNÍ KPI - Tento měsíc */}
         <View style={styles.mainKpi}>
           <Text style={styles.kpiLabel}>Tento měsíc</Text>
@@ -247,14 +275,14 @@ export default function DashboardScreen({ navigation }: any) {
           
           <TouchableOpacity 
             style={styles.navButton}
-            onPress={() => navigation.navigate('Statistics')}
+            onPress={() => navigation.navigate('StatisticsTab')}
           >
             <Text style={styles.navButtonText}>📊 Statistiky</Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
             style={styles.navButton}
-            onPress={() => navigation.navigate('Settings')}
+            onPress={() => navigation.navigate('SettingsTab')}
           >
             <Text style={styles.navButtonText}>⚙️ Nastavení</Text>
           </TouchableOpacity>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,10 @@ import {
   SafeAreaView,
   ScrollView,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { useCalendar } from '../hooks/useCalendar';
+import { useShifts } from '../hooks/useShifts';
 import dayjs from 'dayjs';
 
 export default function CalendarScreen({ navigation }: any) {
@@ -42,9 +44,27 @@ export default function CalendarScreen({ navigation }: any) {
     // Pomocné
     CZ_DAYS,
   } = useCalendar();
+  
+  const { reloadShifts } = useShifts();
+  const [refreshing, setRefreshing] = useState(false);
 
   // Získání týdenních dat
   const weeklyData = getWeeklyData();
+
+  // Handler pro pull-to-refresh
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (reloadShifts) {
+        await reloadShifts();
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+      console.error('❌ Chyba při refreshu:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Zpracování kliknutí na den
   const handleDayPress = (day: number) => {
@@ -99,7 +119,17 @@ export default function CalendarScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container}>
+      <ScrollView 
+        style={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#4A90E2"
+            colors={['#4A90E2', '#2E7D32', '#F57C00']}
+          />
+        }
+      >
         {/* HLAVIČKA S PŘEPÍNAČEM A DATEM */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Kalendář</Text>
@@ -327,7 +357,7 @@ export default function CalendarScreen({ navigation }: any) {
           
           <TouchableOpacity
             style={[styles.quickActionButton, styles.secondaryButton]}
-            onPress={() => navigation.navigate('Statistics')}
+            onPress={() => navigation.navigate('StatisticsTab')}
           >
             <Text style={[styles.quickActionText, styles.secondaryButtonText]}>
               📊 Podrobné statistiky

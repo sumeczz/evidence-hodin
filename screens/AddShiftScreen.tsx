@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useShifts } from '../hooks/useShifts';
+import { TimePickerComponent } from '../components/TimePickerComponent';
 import dayjs from 'dayjs';
 import {
   View,
@@ -18,6 +19,8 @@ export default function AddShiftScreen({ navigation }: any) {
   // Stavy pro začátek a konec směny
   const [startTime, setStartTime] = useState('07:30');
   const [endTime, setEndTime] = useState('16:00');
+  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
+  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
 const [date, setDate] = useState(dayjs().format('YYYY-MM-DD')); // SPRÁVNÝ FORMÁT
   const [workedHours, setWorkedHours] = useState('8.5');
   const [amount, setAmount] = useState('1 700');
@@ -54,6 +57,40 @@ const [date, setDate] = useState(dayjs().format('YYYY-MM-DD')); // SPRÁVNÝ FOR
 
 const { addShift } = useShifts();
 
+// Funkce pro změnu data
+const handleDateChange = (days: number) => {
+  const newDate = dayjs(date).add(days, 'day').format('YYYY-MM-DD');
+  setDate(newDate);
+};
+
+// Otevřít dialog pro přímý výběr data
+const openDatePicker = () => {
+  Alert.prompt(
+    'Zadejte datum',
+    'Formát: YYYY-MM-DD',
+    [
+      { text: 'Zrušit', onPress: () => {}, style: 'cancel' },
+      {
+        text: 'OK',
+        onPress: (inputDate?: string) => {
+          if (inputDate && /^\d{4}-\d{2}-\d{2}$/.test(inputDate)) {
+            // Ověřit, že je to platné datum
+            if (dayjs(inputDate).isValid()) {
+              setDate(inputDate);
+            } else {
+              Alert.alert('Chyba', 'Neplatné datum');
+            }
+          } else {
+            Alert.alert('Chyba', 'Nesprávný formát. Použijte YYYY-MM-DD');
+          }
+        },
+      },
+    ],
+    'plain-text',
+    date
+  );
+};
+
 const handleSave = async () => {
   try {
     const shiftData = {
@@ -70,7 +107,17 @@ const handleSave = async () => {
     await addShift(shiftData);
     
     Alert.alert('Uloženo', `Směna byla přidána – +${amount} Kč`, [
-      { text: 'OK', onPress: () => navigation.goBack() }
+      { 
+        text: 'OK', 
+        onPress: () => {
+          // Resetovat form
+          setStartTime('07:30');
+          setEndTime('16:00');
+          setDate(dayjs().format('YYYY-MM-DD'));
+          // Vrátit se do MainApp (zůstane na DashboardTab automaticky)
+          navigation.goBack();
+        }
+      }
     ]);
   } catch (error) {
     console.error('❌ Chyba při ukládání:', error);
@@ -114,20 +161,32 @@ const handleSave = async () => {
           {/* HLAVIČKA */}
           <Text style={styles.header}>Zápis směny</Text>
 
+          {/* TIME PICKER KOMPONENTY */}
+          <TimePickerComponent
+            visible={showStartTimePicker}
+            title="Vyberte čas začátku"
+            onSelect={(time) => setStartTime(time)}
+            onClose={() => setShowStartTimePicker(false)}
+          />
+
+          <TimePickerComponent
+            visible={showEndTimePicker}
+            title="Vyberte čas konce"
+            onSelect={(time) => setEndTime(time)}
+            onClose={() => setShowEndTimePicker(false)}
+          />
+
           {/* SEKCE 1: ČAS ZAČÁTKU SMĚNY */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Začátek směny</Text>
             
-            <View style={styles.timeDisplay}>
-              <TextInput
-                style={styles.timeInput}
-                value={startTime}
-                onChangeText={setStartTime}
-                maxLength={5}
-                keyboardType="numbers-and-punctuation"
-                placeholder="HH:mm"
-              />
-            </View>
+            <TouchableOpacity 
+              style={styles.timeDisplay}
+              onPress={() => setShowStartTimePicker(true)}
+            >
+              <Text style={styles.timeInputLarge}>{startTime}</Text>
+              <Text style={styles.timePickerHint}>Klepnutím otevřete výběr</Text>
+            </TouchableOpacity>
 
             {/* Rychlé tlačítka pro začátek */}
             <Text style={styles.quickButtonsLabel}>Rychlý výběr:</Text>
@@ -156,16 +215,13 @@ const handleSave = async () => {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Konec směny</Text>
             
-            <View style={styles.timeDisplay}>
-              <TextInput
-                style={styles.timeInput}
-                value={endTime}
-                onChangeText={setEndTime}
-                maxLength={5}
-                keyboardType="numbers-and-punctuation"
-                placeholder="HH:mm"
-              />
-            </View>
+            <TouchableOpacity 
+              style={styles.timeDisplay}
+              onPress={() => setShowEndTimePicker(true)}
+            >
+              <Text style={styles.timeInputLarge}>{endTime}</Text>
+              <Text style={styles.timePickerHint}>Klepnutím otevřete výběr</Text>
+            </TouchableOpacity>
 
             {/* Rychlé tlačítka pro konec */}
             <Text style={styles.quickButtonsLabel}>Rychlý výběr:</Text>
@@ -194,16 +250,32 @@ const handleSave = async () => {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Datum</Text>
             <View style={styles.dateContainer}>
-              <Text style={styles.dateText}>{date}</Text>
               <TouchableOpacity 
-                style={styles.dateChangeButton}
-                onPress={() => {
-                  // TODO: Otevřít kalendář pro výběr data
-                }}
+                style={styles.dateNavButton}
+                onPress={() => handleDateChange(-1)}
               >
-                <Text style={styles.dateChangeText}>Změnit</Text>
+                <Text style={styles.dateNavButtonText}>◀ Včera</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.dateTouchable}
+                onPress={openDatePicker}
+              >
+                <Text style={styles.dateText}>{dayjs(date).format('DD.MM.YYYY')}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.dateNavButton}
+                onPress={() => handleDateChange(1)}
+              >
+                <Text style={styles.dateNavButtonText}>Zítra ▶</Text>
               </TouchableOpacity>
             </View>
+
+            {/* Informace o vybraném dni */}
+            <Text style={styles.dateInfo}>
+              {dayjs(date).format('dddd').charAt(0).toUpperCase() + dayjs(date).format('dddd').slice(1)}
+            </Text>
           </View>
 
           {/* SEKCE 4: VÝSLEDKY - ODPRACOVANÉ HODINY A ČÁSTKA */}
@@ -319,13 +391,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
-  timeInput: {
+  timeInputLarge: {
     fontSize: 48,
     fontWeight: 'bold',
     color: '#4A90E2',
     textAlign: 'center',
-    width: 150,
-    padding: 10,
+  },
+  timePickerHint: {
+    fontSize: 12,
+    color: '#999',
+    marginTop: 8,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   quickButtonsLabel: {
     fontSize: 14,
@@ -362,22 +439,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 12,
+  },
+  dateTouchable: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 12,
   },
   dateText: {
     fontSize: 24,
     fontWeight: '600',
-    color: '#333',
-  },
-  dateChangeButton: {
-    backgroundColor: '#E9ECEF',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-  },
-  dateChangeText: {
     color: '#4A90E2',
-    fontSize: 14,
+  },
+  dateNavButton: {
+    backgroundColor: '#E9ECEF',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  dateNavButtonText: {
+    color: '#4A90E2',
+    fontSize: 12,
     fontWeight: '500',
+  },
+  dateInfo: {
+    fontSize: 13,
+    color: '#666',
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   resultsSection: {
     backgroundColor: '#E8F5E9',

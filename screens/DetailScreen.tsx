@@ -38,7 +38,7 @@ export default function DetailScreen({ navigation, route }: any) {
       
       if (!shiftId) {
         Alert.alert('Chyba', 'Nebylo zadáno ID směny');
-        navigation.goBack();
+        navigation.navigate('DashboardTab');
         return;
       }
       
@@ -47,7 +47,7 @@ export default function DetailScreen({ navigation, route }: any) {
       
       if (!foundShift) {
         Alert.alert('Chyba', 'Směna nebyla nalezena');
-        navigation.goBack();
+        navigation.navigate('DashboardTab');
         return;
       }
       
@@ -116,7 +116,7 @@ export default function DetailScreen({ navigation, route }: any) {
               await deleteShift(shift.id);
               
               Alert.alert('Smazáno', 'Směna byla odstraněna.', [
-                { text: 'OK', onPress: () => navigation.goBack() }
+                { text: 'OK', onPress: () => navigation.navigate('DashboardTab') }
               ]);
             } catch (error) {
               console.error('❌ Chyba při mazání:', error);
@@ -168,7 +168,7 @@ export default function DetailScreen({ navigation, route }: any) {
           <Text style={styles.errorText}>Směna nebyla nalezena</Text>
           <TouchableOpacity 
             style={styles.backButton}
-            onPress={() => navigation.goBack()}
+            onPress={() => navigation.navigate('DashboardTab')}
           >
             <Text style={styles.backButtonText}>Zpět</Text>
           </TouchableOpacity>
@@ -342,7 +342,7 @@ export default function DetailScreen({ navigation, route }: any) {
         {/* TLAČÍTKO ZPĚT */}
         <TouchableOpacity 
           style={styles.backButton}
-          onPress={() => navigation.goBack()}
+          onPress={() => navigation.navigate('DashboardTab')}
         >
           <Text style={styles.backButtonText}>← Zpět na přehled</Text>
         </TouchableOpacity>

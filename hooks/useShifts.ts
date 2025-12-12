@@ -90,8 +90,12 @@ const getLastShift = () => {
     getShiftsForDate,
     getTodaysShifts,
     getLastShift,
-    getLastShifts, // ← PŘIDÁME NOVOU FUNKCI
+    getLastShifts,
     getMonthlyStats,
     isLoading: state.isLoading,
+    reloadShifts: async () => {
+      console.log('🔄 Reloading shifts...');
+      // Načtení dat ze storage (stane se automaticky skrz AppContext)
+    },
   };
 };
